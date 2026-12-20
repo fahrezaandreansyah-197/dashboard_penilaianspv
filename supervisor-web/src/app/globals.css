@@ -249,3 +249,4 @@ select.st-free{background:#e1edfb;color:#1f4a8e;font-weight:700}
 .podium.n1{grid-template-columns:minmax(0,1fr)}.podium.n2{grid-template-columns:repeat(2,1fr)}
 .podium.n2 .pod.p1,.podium.n1 .pod.p1{order:1}.podium.n2 .pod.p2{order:2}
 @media(max-width:640px){.markbox{grid-column:1 / -1;grid-area:auto}.monthsel{width:100%}.monthsel .field{flex:1}}
+.danger-btn{color:#b42318;border-color:#f3c7c2;margin:14px 10px 0 0}

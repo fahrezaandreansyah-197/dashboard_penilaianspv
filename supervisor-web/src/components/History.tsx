@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { BOOL_FIELDS, FIELD_LABEL, MARK_LABEL, SETTING_LABEL, TABLE_LABEL, ago, fmtTime, monthLabel } from '@/lib/config'
 import type { LogRow } from '@/lib/types'
+import { toast } from '@/lib/toast'
 import { Card, Empty, Skeleton } from './Cells'
 
 const val = (field: string, v: string | null) => {
@@ -33,6 +34,8 @@ function describe(r: LogRow): { text: React.ReactNode; diff?: boolean } {
       if (r.field === 'dihapus') return { text: <>{who} menghapus bulan <b>{m}</b> dari pilihan</> }
       return { diff: true, text: <>{who} mengubah {f} bulan <b>{m}</b></> }
     }
+    case 'audit_log':
+      return { text: <>{who} menghapus seluruh riwayat edit sebelumnya</> }
     default:
       return { diff: true, text: <>{who} mengubah pengaturan <b>{SETTING_LABEL[r.person_name ?? ''] ?? r.person_name}</b></> }
   }
@@ -43,6 +46,7 @@ export default function History() {
   const [error, setError] = useState('')
   const [limit, setLimit] = useState(100)
   const [loading, setLoading] = useState(true)
+  const [tick, setTick] = useState(0)
 
   useEffect(() => {
     supabase.from('audit_log').select('*').order('at', { ascending: false }).limit(limit)
@@ -50,7 +54,14 @@ export default function History() {
         if (error) setError(error.message); else setRows(data as LogRow[])
         setLoading(false)
       })
-  }, [limit])
+  }, [limit, tick])
+
+  const clear = async () => {
+    if (!confirm('Hapus SELURUH riwayat edit? Tindakan ini tidak bisa dibatalkan. Yang tersisa hanya catatan bahwa Anda menghapusnya.')) return
+    const { error } = await supabase.rpc('clear_audit_log')
+    if (error) { toast('Gagal menghapus riwayat: ' + error.message, 'err'); return }
+    toast('Riwayat dihapus'); setTick((t) => t + 1)
+  }
 
   return (
     <>
@@ -82,6 +93,7 @@ export default function History() {
           </ol>
         </Card>
       )}
+      {rows.length > 0 && <button className="btn ghost danger-btn" onClick={clear}>Hapus semua riwayat</button>}
       {rows.length >= limit && <button className="btn ghost" onClick={() => setLimit(limit + 200)}>Tampilkan lebih banyak</button>}
     </>
   )

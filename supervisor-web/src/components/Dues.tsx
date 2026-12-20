@@ -1,21 +1,24 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { DUES_MONTHS, KEPERLUAN, ago, defaultMonth, monthLabel, rupiah } from '@/lib/config'
+import { ago, defaultMonthKey, monthLabel, rupiah } from '@/lib/config'
+import { useMeta } from '@/lib/meta'
 import { toast } from '@/lib/toast'
 import type { Due, Person } from '@/lib/types'
-import { Empty, MonthRail, NumInput, Skeleton } from './Cells'
+import { Card, Empty, MonthRail, NumInput, Skeleton } from './Cells'
 
 export default function Dues({ editable }: { editable: boolean }) {
+  const { duesMonths, settings } = useMeta()
   const [people, setPeople] = useState<Person[]>([])
   const [dues, setDues] = useState<Due[]>([])
-  const [sel, setMonth] = useState<string | null>(null)
+  const [sel, setSel] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const defaultAmount = Number(settings.default_amount) || 75000
 
   const load = useCallback(async () => {
     const [p, d] = await Promise.all([
-      supabase.from('people').select('*').order('sort_no'),
+      supabase.from('people').select('*').eq('is_active', true).order('sort_no'),
       supabase.from('dues').select('*'),
     ])
     if (p.error || d.error) setError((p.error ?? d.error)!.message)
@@ -24,15 +27,20 @@ export default function Dues({ editable }: { editable: boolean }) {
   }, [])
   useEffect(() => { load() }, [load])
 
-  const latest = useMemo(() => (dues.length ? dues.map((x) => x.month).sort().at(-1)! : null), [dues])
-  const month = sel ?? (editable ? null : latest) ?? defaultMonth(DUES_MONTHS)
-  const byKey = useMemo(() => new Map(dues.map((d) => [`${d.person_id}|${d.month}`, d])), [dues])
-  const monthTotal = (m: string) => dues.filter((d) => d.month === m).reduce((a, d) => a + (d.paid_amount ?? 0), 0)
-  const saldo = dues.reduce((a, d) => a + (d.paid_amount ?? 0), 0)
-  const thisMonth = dues.filter((d) => d.month === month)
+  const keys = duesMonths.map((m) => m.key)
+  const ids = useMemo(() => new Set(people.map((p) => p.id)), [people])
+  const live = useMemo(() => dues.filter((d) => ids.has(d.person_id)), [dues, ids])
+  const latest = useMemo(() => keys.filter((k) => live.some((d) => d.month === k)).at(-1) ?? null, [live, keys.join()])  // eslint-disable-line react-hooks/exhaustive-deps
+  const month = sel && keys.includes(sel) ? sel : (editable ? null : latest) ?? defaultMonthKey(keys)
+
+  const byKey = useMemo(() => new Map(live.map((d) => [`${d.person_id}|${d.month}`, d])), [live])
+  const collected = (m: string) => live.filter((d) => d.month === m).reduce((a, d) => a + (d.paid_amount ?? 0), 0)
+  const billed = (m: string) => live.filter((d) => d.month === m && !d.is_free).reduce((a, d) => a + (d.amount ?? 0), 0)
+  const saldo = live.reduce((a, d) => a + (d.paid_amount ?? 0), 0)
+  const thisMonth = live.filter((d) => d.month === month)
   const wajib = thisMonth.filter((d) => d.amount && !d.is_free).length
   const lunas = thisMonth.filter((d) => d.amount && !d.is_free && d.paid_amount).length
-  const maxBar = Math.max(1, ...DUES_MONTHS.map((m) => monthTotal(m.key)))
+  const maxBar = Math.max(1, ...duesMonths.map((m) => billed(m.key)), ...duesMonths.map((m) => collected(m.key)))
 
   const save = async (person_id: number, patch: Partial<Due>) => {
     const { data, error } = await supabase.from('dues')
@@ -42,6 +50,15 @@ export default function Dues({ editable }: { editable: boolean }) {
     toast('Tersimpan')
   }
 
+  const fillDefault = async () => {
+    const todo = people.filter((p) => { const d = byKey.get(`${p.id}|${month}`); return !d?.is_free && !d?.amount })
+    if (!todo.length) { toast('Semua orang sudah punya iuran bulan ini.'); return }
+    const { error } = await supabase.from('dues').upsert(todo.map((p) => ({ person_id: p.id, month, amount: defaultAmount })), { onConflict: 'person_id,month' })
+    if (error) { toast('Gagal menyimpan: ' + error.message, 'err'); return }
+    await load()
+    toast(`Iuran ${rupiah(defaultAmount)} diisi untuk ${todo.length} orang`)
+  }
+
   const status = (d?: Due) =>
     d?.is_free ? <span className="pill free">FREE</span>
     : d?.paid_amount ? <span className="pill ok">Lunas</span>
@@ -49,28 +66,50 @@ export default function Dues({ editable }: { editable: boolean }) {
     : <span className="muted">Belum ditagih</span>
 
   const noData = !loading && thisMonth.length === 0 && !editable
+  const purposes = (settings.purposes ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
 
   return (
-    <section>
-      <div className="stats">
-        <div className="stat main"><small>Total saldo</small><b>{rupiah(saldo)}</b><span>seluruh iuran yang sudah lunas</span></div>
-        <div className="stat"><small>Terkumpul {monthLabel(month)}</small><b>{rupiah(monthTotal(month))}</b>
-          {wajib > 0 && <>
-            <div className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={wajib} aria-valuenow={lunas}><i style={{ width: `${(lunas / wajib) * 100}%` }} /></div>
-            <span>{lunas} dari {wajib} orang sudah lunas</span>
-          </>}
+    <>
+      {error && <p className="err" role="alert">Data belum bisa dimuat: {error}</p>}
+      <div className="grid3">
+        <div className="hero">
+          <small>Total saldo</small><b>{rupiah(saldo)}</b>
+          <div className="hero-foot"><span>Seluruh iuran yang sudah lunas</span></div>
         </div>
+        <Card title={`Terkumpul ${monthLabel(month)}`}>
+          <div className="bignum"><b>{rupiah(collected(month))}</b></div>
+          {wajib > 0 ? (<>
+            <div className="prog" role="progressbar" aria-valuemin={0} aria-valuemax={wajib} aria-valuenow={lunas}><i style={{ width: `${(lunas / wajib) * 100}%` }} /></div>
+            <p className="muted">{lunas} dari {wajib} orang sudah lunas · tagihan {rupiah(billed(month))}</p>
+          </>) : <p className="muted">Belum ada tagihan bulan ini.</p>}
+        </Card>
+        <Card title="Iuran per bulan" hint="Batang tua: terkumpul. Batang muda: tagihan.">
+          <div className="bars tall" role="list">
+            {duesMonths.map((m) => (
+              <button key={m.key} role="listitem" className={'bar' + (m.key === month ? ' on' : '')} onClick={() => setSel(m.key)}
+                title={`${m.label}: terkumpul ${rupiah(collected(m.key))} dari ${rupiah(billed(m.key))}`}
+                aria-label={`${m.label}: terkumpul ${rupiah(collected(m.key))} dari ${rupiah(billed(m.key))}`}>
+                <span className="track ghost" style={{ ['--g' as string]: billed(m.key) / maxBar } as React.CSSProperties}>
+                  <i style={{ ['--h' as string]: collected(m.key) / maxBar } as React.CSSProperties} />
+                </span>
+                <small>{m.short}</small>
+              </button>
+            ))}
+          </div>
+        </Card>
       </div>
 
-      <div className="controls"><MonthRail months={DUES_MONTHS} value={month} onChange={setMonth} /></div>
-      {error && <p className="err" role="alert">Data belum bisa dimuat: {error}</p>}
+      <div className="controls">
+        <MonthRail months={duesMonths} value={month} onChange={setSel} />
+        {editable && <button className="btn" onClick={fillDefault}>Isi iuran standar {rupiah(defaultAmount)}</button>}
+      </div>
+      {editable && <p className="hint">Isi jumlah yang dibayar atau klik “Tandai lunas”. Centang FREE bagi yang dibebaskan dari iuran.</p>}
 
       {loading ? <Skeleton /> : noData ? (
         <Empty title={`Belum ada data iuran ${monthLabel(month)}`} hint="Iuran bulan ini belum diinput oleh admin." />
       ) : (
         (['putra', 'putri'] as const).map((g) => (
-          <div key={g} className="dgroup">
-            <h3>{g === 'putra' ? 'Putra' : 'Putri'}</h3>
+          <Card key={g} title={g === 'putra' ? 'Putra' : 'Putri'} className="flush">
             <div className="scroll">
               <table className={'dtable' + (editable ? ' edit' : '')}>
                 <thead>
@@ -111,26 +150,13 @@ export default function Dues({ editable }: { editable: boolean }) {
                 </tbody>
               </table>
             </div>
-          </div>
+          </Card>
         ))
       )}
 
-      <h3 className="sect">Iuran terkumpul per bulan</h3>
-      <div className="bars" role="list">
-        {DUES_MONTHS.map((m) => {
-          const t = monthTotal(m.key)
-          return (
-            <button key={m.key} role="listitem" className={'bar' + (m.key === month ? ' on' : '')} onClick={() => setMonth(m.key)}
-              title={`${m.label}: ${rupiah(t)}`} aria-label={`${m.label}: ${rupiah(t)}`}>
-              <i style={{ ['--h' as string]: Math.max(0.03, t / maxBar) } as React.CSSProperties} />
-              <small>{m.short}</small>
-            </button>
-          )
-        })}
-      </div>
-
-      <h3 className="sect">Keperluan dana</h3>
-      <ul className="uses">{KEPERLUAN.map((k) => <li key={k}>{k}</li>)}</ul>
-    </section>
+      {purposes.length > 0 && (
+        <Card title="Keperluan dana"><ul className="uses">{purposes.map((k) => <li key={k}>{k}</li>)}</ul></Card>
+      )}
+    </>
   )
 }

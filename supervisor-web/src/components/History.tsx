@@ -1,15 +1,40 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { FIELD_LABEL, ago, fmtTime, monthLabel } from '@/lib/config'
+import { BOOL_FIELDS, FIELD_LABEL, SETTING_LABEL, TABLE_LABEL, ago, fmtTime, monthLabel } from '@/lib/config'
 import type { LogRow } from '@/lib/types'
-import { Empty, Skeleton } from './Cells'
+import { Card, Empty, Skeleton } from './Cells'
 
 const val = (field: string, v: string | null) => {
   if (v == null || v === '') return 'kosong'
-  if (field === 'is_free') return v === 'true' ? 'Ya' : 'Tidak'
+  if (BOOL_FIELDS.has(field)) return v === 'true' ? 'Ya' : 'Tidak'
   if (field === 'paid_amount' || field === 'amount') return 'Rp ' + Number(v).toLocaleString('id-ID')
-  return String(Number(v)) === 'NaN' ? v : String(Number(v))
+  if (/^-?\d+(\.\d+)?$/.test(v)) return String(Number(v))
+  return v.length > 60 ? v.slice(0, 57) + '…' : v
+}
+
+function describe(r: LogRow): { text: React.ReactNode; diff?: boolean } {
+  const who = <b>{r.editor}</b>
+  const f = FIELD_LABEL[r.field] ?? r.field
+  switch (r.table_name) {
+    case 'scores':
+    case 'dues':
+      return { diff: true, text: <>{who} mengubah {f} <b>{r.person_name}</b><span className="muted"> · {TABLE_LABEL[r.table_name]} {monthLabel(r.month)}</span></> }
+    case 'people':
+      if (r.field === 'dibuat') return { text: <>{who} menambah supervisor <b>{r.person_name}</b></> }
+      if (r.field === 'dihapus') return { text: <>{who} menghapus supervisor <b>{r.person_name}</b></> }
+      return { diff: true, text: <>{who} mengubah {f} supervisor <b>{r.person_name}</b></> }
+    case 'indicators':
+      return { diff: true, text: <>{who} mengubah {f} <b>{r.person_name}</b></> }
+    case 'months': {
+      const m = monthLabel(r.person_name)
+      if (r.field === 'dibuat') return { text: <>{who} menambah bulan <b>{m}</b></> }
+      if (r.field === 'dihapus') return { text: <>{who} menghapus bulan <b>{m}</b> dari pilihan</> }
+      return { diff: true, text: <>{who} mengubah {f} bulan <b>{m}</b></> }
+    }
+    default:
+      return { diff: true, text: <>{who} mengubah pengaturan <b>{SETTING_LABEL[r.person_name ?? ''] ?? r.person_name}</b></> }
+  }
 }
 
 export default function History() {
@@ -27,30 +52,36 @@ export default function History() {
   }, [limit])
 
   return (
-    <section>
+    <>
       {rows[0] && (
-        <div className="stats"><div className="stat main"><small>Terakhir diedit oleh</small><b>{rows[0].editor}</b>
-          <span>{fmtTime(rows[0].at)}</span></div></div>
+        <div className="grid3 one">
+          <div className="hero"><small>Terakhir diedit oleh</small><b>{rows[0].editor}</b>
+            <div className="hero-foot"><span>{fmtTime(rows[0].at)}</span></div></div>
+        </div>
       )}
       {error && <p className="err" role="alert">Riwayat belum bisa dimuat: {error}</p>}
       {loading ? <Skeleton /> : rows.length === 0 ? (
-        <Empty title="Belum ada perubahan" hint="Setiap nilai atau iuran yang diubah admin akan tercatat di sini." />
+        <Empty title="Belum ada perubahan" hint="Setiap perubahan yang dilakukan admin akan tercatat di sini." />
       ) : (
-        <ol className="feed">
-          {rows.map((r) => (
-            <li key={r.id}>
-              <span className="av" aria-hidden>{r.editor.slice(0, 1).toUpperCase()}</span>
-              <div>
-                <p><b>{r.editor}</b> mengubah {FIELD_LABEL[r.field] ?? r.field} <b>{r.person_name}</b>
-                  <span className="muted"> · {r.table_name === 'scores' ? 'Penilaian' : 'Iuran'} {monthLabel(r.month)}</span></p>
-                <p className="diff"><s>{val(r.field, r.old_value)}</s> <span aria-label="menjadi">→</span> <b>{val(r.field, r.new_value)}</b></p>
-                <time className="muted" dateTime={r.at} title={fmtTime(r.at)}>{ago(r.at)}</time>
-              </div>
-            </li>
-          ))}
-        </ol>
+        <Card title="Semua perubahan" hint="Yang terbaru di atas">
+          <ol className="feed">
+            {rows.map((r) => {
+              const d = describe(r)
+              return (
+                <li key={r.id}>
+                  <span className="av" aria-hidden>{r.editor.slice(0, 1).toUpperCase()}</span>
+                  <div>
+                    <p>{d.text}</p>
+                    {d.diff && <p className="diff"><s>{val(r.field, r.old_value)}</s> <span aria-label="menjadi">→</span> <b>{val(r.field, r.new_value)}</b></p>}
+                    <time className="muted" dateTime={r.at} title={fmtTime(r.at)}>{ago(r.at)}</time>
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </Card>
       )}
       {rows.length >= limit && <button className="btn ghost" onClick={() => setLimit(limit + 200)}>Tampilkan lebih banyak</button>}
-    </section>
+    </>
   )
 }

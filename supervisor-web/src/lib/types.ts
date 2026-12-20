@@ -4,6 +4,7 @@ export type Person = {
   gender: 'putra' | 'putri'
   sort_no: number
   is_scored: boolean
+  is_active: boolean
 }
 export type PKey = 'p1' | 'p2' | 'p3' | 'p4' | 'p5'
 export type Score = {
@@ -27,6 +28,8 @@ export type Due = {
   updated_by: string | null
   updated_at: string | null
 }
+export type Indicator = { point: number; aspect: string; short: string; description: string }
+export type MonthRow = { key: string; has_scores: boolean; has_dues: boolean }
 export type LogRow = {
   id: number
   at: string

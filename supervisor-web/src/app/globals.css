@@ -250,3 +250,5 @@ select.st-free{background:#e1edfb;color:#1f4a8e;font-weight:700}
 .podium.n2 .pod.p1,.podium.n1 .pod.p1{order:1}.podium.n2 .pod.p2{order:2}
 @media(max-width:640px){.markbox{grid-column:1 / -1;grid-area:auto}.monthsel{width:100%}.monthsel .field{flex:1}}
 .danger-btn{color:#b42318;border-color:#f3c7c2;margin:14px 10px 0 0}
+.hist-act{display:flex;justify-content:flex-end;margin:-4px 0 14px}.hist-act .danger-btn{margin:0}
+.btn.danger-btn,.danger-btn{background:#d92d20;border-color:#d92d20;color:#fff}.btn.danger-btn:hover{background:#b42318}

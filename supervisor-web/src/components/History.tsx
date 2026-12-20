@@ -71,6 +71,7 @@ export default function History() {
             <div className="hero-foot"><span>{fmtTime(rows[0].at)}</span></div></div>
         </div>
       )}
+      {rows.length > 0 && <div className="hist-act"><button className="btn ghost danger-btn" onClick={clear}>Hapus semua riwayat</button></div>}
       {error && <p className="err" role="alert">Riwayat belum bisa dimuat: {error}</p>}
       {loading ? <Skeleton /> : rows.length === 0 ? (
         <Empty title="Belum ada perubahan" hint="Setiap perubahan yang dilakukan admin akan tercatat di sini." />
@@ -93,7 +94,6 @@ export default function History() {
           </ol>
         </Card>
       )}
-      {rows.length > 0 && <button className="btn ghost danger-btn" onClick={clear}>Hapus semua riwayat</button>}
       {rows.length >= limit && <button className="btn ghost" onClick={() => setLimit(limit + 200)}>Tampilkan lebih banyak</button>}
     </>
   )

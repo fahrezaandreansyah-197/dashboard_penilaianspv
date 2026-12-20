@@ -24,6 +24,7 @@ export default function Scores({ editable }: { editable: boolean }) {
   const [all, setAll] = useState<Score[]>([])
   const [sel, setSel] = useState<string | null>(null)
   const [group, setGroup] = useState<Group>('semua')
+  const [order, setOrder] = useState<'nilai' | 'daftar'>('nilai')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -88,11 +89,11 @@ export default function Scores({ editable }: { editable: boolean }) {
       const prev = ranked[i - 1]
       rank.set(p.id, i > 0 && total(rows[p.id]) === total(rows[prev.id]) ? rank.get(prev.id)! : i + 1)
     })
-    return (editable ? filtered : ranked).map((p) => {
+    return (editable && order === 'daftar' ? filtered : ranked).map((p) => {
       const t = total(rows[p.id])
       return { p, s: rows[p.id], t, rank: t == null ? null : rank.get(p.id)! }
     })
-  }, [people, rows, group, editable])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [people, rows, group, editable, order])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const scored = items.filter((i) => i.t != null)
   const awarded = items.filter((i) => i.s?.mark?.startsWith('juara') && (editable || i.t != null))
@@ -146,6 +147,8 @@ export default function Scores({ editable }: { editable: boolean }) {
 
       <div className="controls">
         <MonthSelect months={scoreMonths} value={month} onChange={setSel} />
+ {editable && <Segmented label="Urutan" value={order} onChange={setOrder}
+          options={[{ value: 'nilai', label: 'Nilai tertinggi' }, { value: 'daftar', label: 'Urutan daftar' }]} />}
         <Segmented label="Filter kelompok" value={group} onChange={setGroup}
           options={[{ value: 'semua', label: 'Semua' }, { value: 'putra', label: 'Putra' }, { value: 'putri', label: 'Putri' }]} />
       </div>

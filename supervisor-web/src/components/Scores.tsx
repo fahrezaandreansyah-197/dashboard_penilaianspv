@@ -1,9 +1,10 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { POINTS, SCORE_MONTHS, defaultMonth, fmtTime } from '@/lib/config'
+import { POINTS, SCORE_MONTHS, ago, defaultMonth, monthLabel } from '@/lib/config'
+import { toast } from '@/lib/toast'
 import type { PKey, Person, Score } from '@/lib/types'
-import { MonthSelect, NumInput } from './Cells'
+import { Empty, MonthRail, NumInput, Segmented, Skeleton } from './Cells'
 
 const total = (s?: Score) => {
   if (!s) return null
@@ -12,11 +13,23 @@ const total = (s?: Score) => {
   return v.reduce<number>((a, b) => a + (b ?? 0), 0) / 5   // sama dengan =SUM(C:G)/5 di Excel
 }
 const show = (n: number | null) => (n == null ? '–' : String(Number(n.toFixed(2))))
+const heat = (v: number | null) => (v == null ? 'none' : v >= 85 ? 'hi' : v >= 80 ? 'mid' : 'lo')
+
+type Item = { p: Person; s?: Score; rank: number | null; t: number | null }
 
 export default function Scores({ editable }: { editable: boolean }) {
   const [people, setPeople] = useState<Person[]>([])
   const [rows, setRows] = useState<Record<number, Score>>({})
-  const [month, setMonth] = useState(defaultMonth(SCORE_MONTHS))
+  const [sel, setMonth] = useState<string | null>(null)
+  // publik: buka bulan terbaru yang sudah ada nilainya; admin: bulan berjalan
+  const [latest, setLatest] = useState<string | null | undefined>(editable ? null : undefined)
+  const month = sel ?? latest ?? defaultMonth(SCORE_MONTHS)
+  const ready = latest !== undefined
+  useEffect(() => {
+    if (editable) return
+    supabase.from('scores').select('month').order('month', { ascending: false }).limit(1)
+      .then(({ data }) => setLatest(data?.[0]?.month ?? null))
+  }, [editable])
   const [group, setGroup] = useState<'semua' | 'putra' | 'putri'>('semua')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -35,87 +48,103 @@ export default function Scores({ editable }: { editable: boolean }) {
     }
     setLoading(false)
   }, [month])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { if (ready) load() }, [load, ready])
 
   const save = async (person_id: number, key: PKey, value: number | null) => {
     const { data, error } = await supabase.from('scores')
       .upsert({ person_id, month, [key]: value }, { onConflict: 'person_id,month' }).select().single()
-    if (error) { alert('Gagal menyimpan: ' + error.message); load(); return }
+    if (error) { toast('Gagal menyimpan: ' + error.message, 'err'); load(); return }
     setRows((r) => ({ ...r, [person_id]: data as Score }))
+    toast('Tersimpan')
   }
 
-  const list = useMemo(() => {
+  const items: Item[] = useMemo(() => {
     const filtered = people.filter((p) => group === 'semua' || p.gender === group)
     const ranked = [...filtered].sort((a, b) => (total(rows[b.id]) ?? -1) - (total(rows[a.id]) ?? -1))
     const rank = new Map<number, number>()
     ranked.forEach((p, i) => {
-      const t = total(rows[p.id])
       const prev = ranked[i - 1]
-      rank.set(p.id, i > 0 && t === total(rows[prev.id]) ? rank.get(prev.id)! : i + 1)
+      rank.set(p.id, i > 0 && total(rows[p.id]) === total(rows[prev.id]) ? rank.get(prev.id)! : i + 1)
     })
-    // mode admin: urutan tetap (tidak loncat saat mengetik); publik: urut peringkat
-    return (editable ? filtered : ranked).map((p) => ({ p, rank: t0(rank.get(p.id)!, total(rows[p.id])) }))
+    // admin: urutan tetap agar baris tidak loncat saat mengetik; publik: urut peringkat
+    return (editable ? filtered : ranked).map((p) => {
+      const t = total(rows[p.id])
+      return { p, s: rows[p.id], t, rank: t == null ? null : rank.get(p.id)! }
+    })
   }, [people, rows, group, editable])
 
+  const scoredItems = items.filter((i) => i.t != null)
+  const podium = editable ? [] : scoredItems.slice(0, 3)
+  const rest = editable ? items : items.filter((i) => !podium.includes(i))
   const last = Object.values(rows).filter((r) => r.updated_at).sort((a, b) => b.updated_at!.localeCompare(a.updated_at!))[0]
 
   return (
     <section>
-      <div className="toolbar">
-        <MonthSelect months={SCORE_MONTHS} value={month} onChange={setMonth} />
-        <div className="seg">
-          {(['semua', 'putra', 'putri'] as const).map((g) => (
-            <button key={g} className={group === g ? 'on' : ''} onClick={() => setGroup(g)}>
-              {g[0].toUpperCase() + g.slice(1)}
-            </button>
-          ))}
-        </div>
+      <div className="controls">
+        <MonthRail months={SCORE_MONTHS} value={month} onChange={setMonth} />
+        <Segmented label="Filter kelompok" value={group} onChange={setGroup}
+          options={[{ value: 'semua', label: 'Semua' }, { value: 'putra', label: 'Putra' }, { value: 'putri', label: 'Putri' }]} />
       </div>
-      {error && <p className="err">Gagal memuat data: {error}</p>}
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Urut</th><th className="left">Nama Supervisor</th>
-              {POINTS.map((p, i) => <th key={p.key} title={p.indikator}>{i + 1}<small>{p.aspek}</small></th>)}
-              <th>Total Nilai</th>
-              {editable && <th className="left">Diedit terakhir</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {list.map(({ p, rank }) => {
-              const s = rows[p.id]
-              return (
-                <tr key={p.id}>
-                  <td>{rank ?? '–'}</td>
-                  <td className="left">{p.name} <span className={'tag ' + p.gender}>{p.gender}</span></td>
-                  {POINTS.map((pt) => (
-                    <td key={pt.key}>
-                      {editable
-                        ? <NumInput value={s?.[pt.key] ?? null} max={100} step={0.5} onSave={(v) => save(p.id, pt.key, v)} />
-                        : s?.[pt.key] ?? '–'}
-                    </td>
-                  ))}
-                  <td className="total">{show(total(s))}</td>
-                  {editable && <td className="left muted">{s?.updated_by ? `${s.updated_by} · ${fmtTime(s.updated_at)}` : ''}</td>}
-                </tr>
-              )
-            })}
-            {!loading && list.length === 0 && <tr><td colSpan={9}>Belum ada data.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-      {editable && last && <p className="muted">Perubahan terakhir bulan ini: {last.updated_by} · {fmtTime(last.updated_at)}</p>}
+      {editable && <p className="hint">Ketik nilai 0–100, lalu tekan Enter atau pindah kolom. Perubahan tersimpan otomatis dan tercatat atas nama Anda.</p>}
+      {error && <p className="err" role="alert">Data belum bisa dimuat: {error}</p>}
 
-      <h3>Poin-poin penilaian</h3>
-      <div className="scroll">
-        <table className="legend">
-          <thead><tr><th>Poin</th><th className="left">Aspek</th><th className="left">Indikator Penilaian</th></tr></thead>
-          <tbody>{POINTS.map((p, i) => <tr key={p.key}><td>{i + 1}</td><td className="left">{p.aspek}</td><td className="left">{p.indikator}</td></tr>)}</tbody>
-        </table>
-      </div>
+      {loading ? <Skeleton /> : (!editable && scoredItems.length === 0) ? (
+        <Empty title={`Belum ada nilai untuk ${monthLabel(month)}`} hint="Coba pilih bulan lain. Nilai diisi oleh admin setelah penilaian bulanan selesai." />
+      ) : (
+        <>
+          {podium.length > 0 && (
+            <div className="podium">
+              {podium.map((it, i) => (
+                <article key={it.p.id} className={`pod p${i + 1}`}>
+                  <span className="pod-rank" aria-label={`Peringkat ${it.rank}`}>{it.rank}</span>
+                  <div className="pod-main">
+                    <h3>{it.p.name}</h3>
+                    <span className={'dot ' + it.p.gender}>{it.p.gender}</span>
+                  </div>
+                  <div className="pod-total"><b>{show(it.t)}</b><small>nilai akhir</small></div>
+                  <div className="pod-mini">
+                    {POINTS.map((pt) => <span key={pt.key} title={`${pt.aspek}: ${it.s?.[pt.key] ?? '–'}`}>{it.s?.[pt.key] ?? '–'}</span>)}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          <ul className="rows">
+            {rest.map((it) => (
+              <li key={it.p.id} className="srow">
+                <span className="rk">{it.rank ?? '–'}</span>
+                <div className="who"><b>{it.p.name}</b><span className={'dot ' + it.p.gender}>{it.p.gender}</span></div>
+                <div className="chips">
+                  {POINTS.map((pt) => {
+                    const v = it.s?.[pt.key] ?? null
+                    return (
+                      <div key={pt.key} className={'chip ' + heat(v)} title={pt.indikator}>
+                        <small>{pt.short}</small>
+                        {editable
+                          ? <NumInput value={v} max={100} step={0.5} label={`${pt.aspek} ${it.p.name}`} onSave={(x) => save(it.p.id, pt.key, x)} />
+                          : <b>{v ?? '–'}</b>}
+                      </div>
+                    )
+                  })}
+                </div>
+                <div className="tot"><small>Total</small><b>{show(it.t)}</b></div>
+                {editable && <p className="last">{it.s?.updated_by ? `Terakhir diedit ${it.s.updated_by}, ${ago(it.s.updated_at!)}` : 'Belum pernah diisi'}</p>}
+              </li>
+            ))}
+          </ul>
+          {editable && last && <p className="muted">Perubahan terakhir bulan ini oleh {last.updated_by}, {ago(last.updated_at!)}.</p>}
+        </>
+      )}
+
+      <details className="legend">
+        <summary>Arti kelima poin penilaian</summary>
+        <dl>
+          {POINTS.map((p, i) => (
+            <div key={p.key}><dt>{i + 1}. {p.aspek}</dt><dd>{p.indikator}</dd></div>
+          ))}
+        </dl>
+        <p className="muted">Nilai akhir adalah rata-rata kelima poin. Warna: hijau tua 85 ke atas, hijau muda 80–84, kuning di bawah 80.</p>
+      </details>
     </section>
   )
 }
-// peringkat hanya ditampilkan bila nilai sudah terisi
-const t0 = (r: number, t: number | null) => (t == null ? null : r)

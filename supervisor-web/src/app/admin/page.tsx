@@ -27,22 +27,26 @@ function Gate() {
   }
   const logout = async () => { await supabase.auth.signOut(); setPassword(''); setSt({ status: 'out' }) }
 
-  if (st.status === 'loading') return <p className="muted">Memuat…</p>
+  if (st.status === 'loading') return <div className="page"><p className="muted">Memuat…</p></div>
   if (st.status === 'ok') return (
     <>
-      <div className="who">Masuk sebagai <b>{st.name}</b> <button className="mini" onClick={logout}>Keluar</button></div>
+      <div className="adminbar"><div className="adminbar-in">
+        <span>Mode admin · masuk sebagai <b>{st.name}</b></span>
+        <button className="mini" onClick={logout}>Keluar</button>
+      </div></div>
       <Dashboard editable />
     </>
   )
   return (
     <form className="login" onSubmit={login}>
-      <h2>Login Admin</h2>
-      {st.status === 'denied' && <p className="err">Akun {st.email} bukan admin. <button type="button" className="mini" onClick={logout}>Keluar</button></p>}
-      <input type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-      <input type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-      {msg && <p className="err">{msg}</p>}
+      <h2>Masuk sebagai admin</h2>
+      <p className="muted">Hanya admin yang bisa mengubah nilai dan iuran. Peserta rapat cukup membuka halaman utama.</p>
+      {st.status === 'denied' && <p className="err" role="alert">Akun {st.email} belum terdaftar sebagai admin. <button type="button" className="mini" onClick={logout}>Ganti akun</button></p>}
+      <label>Email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+      <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+      {msg && <p className="err" role="alert">{msg}</p>}
       <button className="btn" type="submit">Masuk</button>
-      <a href="/">← Kembali ke tampilan umum</a>
+      <a href="/">Kembali ke halaman utama</a>
     </form>
   )
 }

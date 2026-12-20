@@ -1,5 +1,6 @@
 -- Data awal dari file Update_Performa_Supervisor_2026-2027.xlsx
 begin;
+alter table people disable trigger user;
 alter table scores disable trigger user;
 alter table dues disable trigger user;
 insert into people(name,gender,sort_no,is_scored) values ('Tomi','putra',1,false);
@@ -118,6 +119,15 @@ insert into dues(person_id,month,amount,is_free) select id,'2026-11',75000,false
 insert into dues(person_id,month,amount,is_free) select id,'2026-11',75000,false from people where name='Dwi';
 insert into dues(person_id,month,amount,is_free) select id,'2026-11',75000,false from people where name='Siti Nurul';
 insert into dues(person_id,month,amount,is_free) select id,'2026-11',75000,false from people where name='Nabila';
+-- Tanda dari Excel
+update scores s set mark = v.mark
+from (values
+  ('Yandri','2026-08','juara1'),('Dwi','2026-08','juara2'),('Siti Nurul','2026-08','kuning'),('Jihad','2026-08','kuning'),('Itfaul','2026-08','merah'),('Nabila','2026-08','merah'),
+  ('Najwa','2026-09','juara1'),('Yandri','2026-09','juara2'),('Siti Nurul','2026-09','kuning'),('Jihad','2026-09','kuning'),('Itfaul','2026-09','merah'),('Nabila','2026-09','merah'),
+  ('Amel','2026-10','juara1'),('Kamil','2026-10','juara2'),('Naila','2026-10','kuning'),('Jafar','2026-10','kuning'),('Nabila','2026-10','merah'),('Jihad','2026-10','merah')
+) as v(name, month, mark), people p
+where p.name = v.name and s.person_id = p.id and s.month = v.month and s.mark is null;
+alter table people enable trigger user;
 alter table scores enable trigger user;
 alter table dues enable trigger user;
 commit;

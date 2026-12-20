@@ -6,6 +6,7 @@ export type Person = {
   is_scored: boolean
   is_active: boolean
 }
+export type Mark = 'juara1' | 'juara2' | 'juara3' | 'kuning' | 'merah'
 export type PKey = 'p1' | 'p2' | 'p3' | 'p4' | 'p5'
 export type Score = {
   person_id: number
@@ -15,6 +16,7 @@ export type Score = {
   p3: number | null
   p4: number | null
   p5: number | null
+  mark: Mark | null
   updated_by: string | null
   updated_at: string | null
 }

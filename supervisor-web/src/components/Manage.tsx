@@ -1,10 +1,10 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { monthLabel, toMonthOpt } from '@/lib/config'
+import { monthLabel, periodStart, toMonthOpt } from '@/lib/config'
 import { useMeta } from '@/lib/meta'
 import { toast } from '@/lib/toast'
-import type { Person } from '@/lib/types'
+import type { MonthRow, Person } from '@/lib/types'
 import { Card, Skeleton, TextInput } from './Cells'
 import Icon from './Icons'
 
@@ -129,68 +129,99 @@ export function PointsPanel() {
 }
 
 /* ───────────── Bulan ───────────── */
+const BULAN = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']
+const keyOf = (y: number, m: number) => `${y}-${String(m).padStart(2, '0')}`
+
 export function MonthsPanel() {
   const { months, reload } = useMeta()
-  const [one, setOne] = useState('')
-  const [year, setYear] = useState(new Date().getFullYear() + 1)
-  const sorted = useMemo(() => [...months].sort((a, b) => b.key.localeCompare(a.key)), [months])
+  const sorted = useMemo(() => [...months].sort((a, b) => a.key.localeCompare(b.key)), [months])
+  const latest = sorted.at(-1)?.key
+  const nextMonth = useMemo(() => {
+    if (!latest) return { y: new Date().getFullYear(), m: 8 }
+    const [y, m] = latest.split('-').map(Number)
+    return m === 12 ? { y: y + 1, m: 1 } : { y, m: m + 1 }
+  }, [latest])
+  const [m, setM] = useState<number | null>(null)
+  const [y, setY] = useState<number | null>(null)
+  const mm = m ?? nextMonth.m, yy = y ?? nextMonth.y
+
+  const groups = useMemo(() => {
+    const g = new Map<number, MonthRow[]>()
+    sorted.forEach((r) => { const s = periodStart(r.key); g.set(s, [...(g.get(s) ?? []), r]) })
+    return [...g.entries()].sort((a, b) => b[0] - a[0])
+  }, [sorted])
+  const nextStart = groups.length ? Math.max(...groups.map(([s]) => s)) + 1 : new Date().getFullYear()
 
   const done = async (error: { message: string } | null, ok: string) => {
     if (error) toast('Gagal menyimpan: ' + error.message, 'err'); else toast(ok)
     reload()
   }
-  const addOne = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!one) return
-    await done((await supabase.from('months').upsert({ key: one, has_scores: true, has_dues: true }, { onConflict: 'key', ignoreDuplicates: true })).error, `${monthLabel(one)} ditambahkan`)
-    setOne('')
+  const addOne = async () => {
+    const key = keyOf(yy, mm)
+    if (months.some((r) => r.key === key)) { toast(`${monthLabel(key)} sudah ada.`, 'err'); return }
+    await done((await supabase.from('months').insert({ key, has_scores: true, has_dues: true })).error, `${monthLabel(key)} ditambahkan`)
+    setM(null); setY(null)
   }
   const addPeriod = async () => {
+    if (!confirm(`Tambah periode ${nextStart}–${nextStart + 1} (Agustus ${nextStart} sampai Juli ${nextStart + 1})? 12 bulan akan ditambahkan.`)) return
     const rows = Array.from({ length: 12 }, (_, i) => {
-      const idx = 7 + i, y = year + Math.floor(idx / 12), m = (idx % 12) + 1
-      return { key: `${y}-${String(m).padStart(2, '0')}`, has_scores: true, has_dues: i >= 2 }
+      const idx = 7 + i
+      return { key: keyOf(nextStart + Math.floor(idx / 12), (idx % 12) + 1), has_scores: true, has_dues: i >= 2 }
     })
-    await done((await supabase.from('months').upsert(rows, { onConflict: 'key', ignoreDuplicates: true })).error, `Periode Agustus ${year} – Juli ${year + 1} ditambahkan`)
+    await done((await supabase.from('months').upsert(rows, { onConflict: 'key', ignoreDuplicates: true })).error, `Periode ${nextStart}–${nextStart + 1} ditambahkan`)
+  }
+  const delPeriod = async (s: number, rows: MonthRow[]) => {
+    if (!confirm(`Hapus seluruh periode ${s}–${s + 1} (${rows.length} bulan) dari pilihan bulan?\nNilai dan iuran yang sudah diisi tidak ikut terhapus.`)) return
+    await done((await supabase.from('months').delete().in('key', rows.map((r) => r.key))).error, `Periode ${s}–${s + 1} dihapus dari pilihan`)
+  }
+  const delOne = async (key: string) => {
+    if (!confirm(`Hapus ${monthLabel(key)} dari pilihan bulan? Nilai dan iuran bulan itu tidak terhapus.`)) return
+    await done((await supabase.from('months').delete().eq('key', key)).error, `${monthLabel(key)} dihapus dari pilihan`)
   }
 
   return (
     <>
-      <p className="hint">Daftar bulan ini menjadi pilihan bulan di tab Penilaian dan Iuran. Menghapus bulan hanya menyembunyikannya dari pilihan; nilai dan iurannya tetap tersimpan, dan muncul lagi jika bulannya ditambahkan kembali.</p>
+      <p className="hint">Bulan-bulan di bawah menjadi isi dropdown “Bulan” di tab Penilaian dan Iuran. Menghapus bulan atau periode hanya menyembunyikannya dari dropdown; nilai dan iuran yang sudah diisi tetap aman dan muncul lagi bila bulannya ditambahkan kembali.</p>
       <div className="grid2">
         <Card title="Tambah satu bulan">
-          <form className="addrow" onSubmit={addOne}>
-            <input className="field" type="month" aria-label="Bulan" value={one} onChange={(e) => setOne(e.target.value)} required />
-            <button className="btn" type="submit"><Icon name="plus" size={16} /> Tambah</button>
-          </form>
-        </Card>
-        <Card title="Tambah periode baru" hint="12 bulan: Agustus sampai Juli. Iuran mulai Oktober.">
           <div className="addrow">
-            <label className="inl">Mulai Agustus <input className="field sm" type="number" min={2020} max={2100} value={year} onChange={(e) => setYear(Number(e.target.value))} /></label>
-            <button className="btn" onClick={addPeriod}><Icon name="plus" size={16} /> Tambah</button>
+            <select className="field sm" aria-label="Nama bulan" value={mm} onChange={(e) => setM(Number(e.target.value))}>
+              {BULAN.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}
+            </select>
+            <select className="field sm" aria-label="Tahun" value={yy} onChange={(e) => setY(Number(e.target.value))}>
+              {Array.from({ length: 7 }, (_, i) => new Date().getFullYear() - 1 + i).map((t) => <option key={t}>{t}</option>)}
+            </select>
+            <button className="btn" onClick={addOne}><Icon name="plus" size={16} /> Tambah</button>
           </div>
         </Card>
+        <Card title="Tambah periode berikutnya" hint={`12 bulan sekaligus, Agustus ${nextStart} – Juli ${nextStart + 1}. Iuran mulai Oktober.`}>
+          <button className="btn" onClick={addPeriod}><Icon name="plus" size={16} /> Tambah periode {nextStart}–{nextStart + 1}</button>
+        </Card>
       </div>
-      <Card title={`Daftar bulan (${sorted.length})`} className="flush">
-        <div className="scroll">
-          <table className="mtable">
-            <thead><tr><th className="left">Bulan</th><th>Dipakai di penilaian</th><th>Dipakai di iuran</th><th /></tr></thead>
-            <tbody>
-              {sorted.map((m) => (
-                <tr key={m.key}>
-                  <td className="left"><b>{toMonthOpt(m.key).label}</b></td>
-                  <td><input type="checkbox" aria-label={`${m.key} penilaian`} checked={m.has_scores}
-                    onChange={async (e) => done((await supabase.from('months').update({ has_scores: e.target.checked }).eq('key', m.key)).error, 'Tersimpan')} /></td>
-                  <td><input type="checkbox" aria-label={`${m.key} iuran`} checked={m.has_dues}
-                    onChange={async (e) => done((await supabase.from('months').update({ has_dues: e.target.checked }).eq('key', m.key)).error, 'Tersimpan')} /></td>
-                  <td><button className="icon-btn danger" aria-label={`Hapus ${m.key} dari pilihan`}
-                    onClick={async () => done((await supabase.from('months').delete().eq('key', m.key)).error, 'Bulan dihapus dari pilihan (data tetap tersimpan)')}><Icon name="trash" size={16} /></button></td>
-                </tr>
-              ))}
-              {sorted.length === 0 && <tr><td colSpan={4} className="muted">Belum ada bulan. Tambahkan di atas.</td></tr>}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      {groups.length === 0 && <p className="muted">Belum ada bulan. Tambahkan di atas.</p>}
+      {groups.map(([s, rows]) => (
+        <Card key={s} title={`Periode ${s}–${s + 1}`} className="flush">
+          <div className="card-act"><span className="muted">{rows.length} bulan</span>
+            <button className="mini danger" onClick={() => delPeriod(s, rows)}>Hapus periode</button></div>
+          <div className="scroll">
+            <table className="mtable">
+              <thead><tr><th className="left">Bulan</th><th>Penilaian</th><th>Iuran</th><th /></tr></thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.key}>
+                    <td className="left"><b>{toMonthOpt(r.key).label}</b></td>
+                    <td><input type="checkbox" aria-label={`${r.key} penilaian`} checked={r.has_scores}
+                      onChange={async (e) => done((await supabase.from('months').update({ has_scores: e.target.checked }).eq('key', r.key)).error, 'Tersimpan')} /></td>
+                    <td><input type="checkbox" aria-label={`${r.key} iuran`} checked={r.has_dues}
+                      onChange={async (e) => done((await supabase.from('months').update({ has_dues: e.target.checked }).eq('key', r.key)).error, 'Tersimpan')} /></td>
+                    <td><button className="icon-btn danger" aria-label={`Hapus ${r.key} dari pilihan`} onClick={() => delOne(r.key)}><Icon name="trash" size={16} /></button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      ))}
     </>
   )
 }
@@ -210,6 +241,10 @@ export function SettingsPanel() {
           <TextInput value={settings.period_label} label="Nama periode" onSave={(v) => save('period_label', v)} /></label>
         <label>Iuran standar per bulan (Rp)<small>Dipakai tombol “Isi iuran standar” di tab Iuran</small>
           <TextInput value={settings.default_amount} label="Iuran standar" onSave={(v) => /^\d+$/.test(v) ? save('default_amount', v) : toast('Isi dengan angka saja, tanpa titik.', 'err')} /></label>
+        <label>Arti tanda kuning<small>Tampil di samping nama yang diberi tanda kuning di tab Penilaian</small>
+          <TextInput value={settings.flag_yellow_label} label="Arti tanda kuning" onSave={(v) => save('flag_yellow_label', v)} /></label>
+        <label>Arti tanda merah<small>Tampil di samping nama yang diberi tanda merah</small>
+          <TextInput value={settings.flag_red_label} label="Arti tanda merah" onSave={(v) => save('flag_red_label', v)} /></label>
         <label className="wide">Keperluan dana<small>Satu baris satu keperluan. Tampil di bawah tab Iuran.</small>
           <TextInput multiline value={settings.purposes} label="Keperluan dana" onSave={(v) => save('purposes', v)} /></label>
       </div>

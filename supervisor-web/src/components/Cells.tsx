@@ -1,7 +1,7 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/lib/toast'
-import type { MonthOpt } from '@/lib/config'
+import { rupiah, toMonthOpt, type MonthOpt } from '@/lib/config'
 
 export function NumInput({ value, onSave, max, step = 1, label }: {
   value: number | null; onSave: (v: number | null) => void; max?: number; step?: number; label: string
@@ -42,22 +42,35 @@ export function TextInput({ value, onSave, label, multiline, placeholder, classN
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
 }
 
-export function MonthRail({ months, value, onChange }: { months: MonthOpt[]; value: string; onChange: (k: string) => void }) {
-  const active = useRef<HTMLButtonElement>(null)
-  // geser hanya deretan tombol (bukan seluruh halaman) agar bulan terpilih terlihat di tengah
-  useEffect(() => {
-    const el = active.current, rail = el?.parentElement
-    if (el && rail) rail.scrollTo({ left: el.offsetLeft - rail.clientWidth / 2 + el.clientWidth / 2 })
-  }, [months.length, value])
+export function MonthSelect({ months, value, onChange }: { months: MonthOpt[]; value: string; onChange: (k: string) => void }) {
+  const opts = months.some((m) => m.key === value) ? months : [...months, toMonthOpt(value)].sort((x, y) => x.key.localeCompare(y.key))
   return (
-    <div className="rail" role="group" aria-label="Pilih bulan">
-      {months.map((m, i) => (
-        <button key={m.key} ref={m.key === value ? active : undefined} aria-pressed={m.key === value}
-          className={m.key === value ? 'on' : ''} onClick={() => onChange(m.key)}>
-          {m.short}{i === 0 || months[i - 1].year !== m.year ? <small> {m.year}</small> : null}
-        </button>
-      ))}
-    </div>
+    <label className="monthsel">
+      <span>Bulan</span>
+      <select className="field" aria-label="Pilih bulan" value={value} onChange={(e) => onChange(e.target.value)}>
+        {opts.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** Isian uang: tampil "Rp 75.000", saat diketik hanya angka. */
+export function RupiahInput({ value, onSave, label }: { value: number | null; onSave: (v: number | null) => void; label: string }) {
+  const [focus, setFocus] = useState(false)
+  const [v, setV] = useState('')
+  const commit = () => {
+    setFocus(false)
+    const digits = v.replace(/\D/g, '')
+    const next = digits === '' ? null : Number(digits)
+    if (next !== value) onSave(next)
+  }
+  return (
+    <input className="cell money" inputMode="numeric" aria-label={label} placeholder="Rp 0"
+      value={focus ? v : value == null ? '' : rupiah(value)}
+      onFocus={(e) => { setV(value == null ? '' : String(value)); setFocus(true); const t = e.target; setTimeout(() => t.select(), 0) }}
+      onChange={(e) => setV(e.target.value.replace(/\D/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
   )
 }
 

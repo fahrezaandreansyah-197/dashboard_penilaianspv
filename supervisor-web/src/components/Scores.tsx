@@ -1,17 +1,17 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { POINT_KEYS, ago, defaultMonthKey, monthLabel } from '@/lib/config'
+import { MARK_LABEL, POINT_KEYS, ago, defaultMonthKey, monthLabel } from '@/lib/config'
 import { useMeta } from '@/lib/meta'
 import { toast } from '@/lib/toast'
-import type { PKey, Person, Score } from '@/lib/types'
-import { Card, Empty, MonthRail, NumInput, Segmented, Skeleton } from './Cells'
+import type { Mark, PKey, Person, Score } from '@/lib/types'
+import { Card, Empty, MonthSelect, NumInput, Segmented, Skeleton } from './Cells'
 
 const total = (s?: Score) => {
   if (!s) return null
   const v = POINT_KEYS.map((k) => s[k])
-  if (v.every((x) => x == null)) return null
-  return v.reduce<number>((a, b) => a + (b ?? 0), 0) / 5   // sama dengan =SUM(C:G)/5 di Excel
+  if (v.some((x) => x == null)) return null   // total baru muncul bila kelima poin terisi
+  return v.reduce<number>((a, b) => a + b!, 0) / 5   // sama dengan =SUM(C:G)/5 di Excel
 }
 const show = (n: number | null) => (n == null ? '–' : String(Number(n.toFixed(2))))
 const heat = (v: number | null) => (v == null ? 'none' : v >= 85 ? 'hi' : v >= 80 ? 'mid' : 'lo')
@@ -19,7 +19,7 @@ type Group = 'semua' | 'putra' | 'putri'
 type Item = { p: Person; s?: Score; rank: number | null; t: number | null }
 
 export default function Scores({ editable }: { editable: boolean }) {
-  const { indicators, scoreMonths } = useMeta()
+  const { indicators, scoreMonths, settings } = useMeta()
   const [people, setPeople] = useState<Person[]>([])
   const [all, setAll] = useState<Score[]>([])
   const [sel, setSel] = useState<string | null>(null)
@@ -62,6 +62,24 @@ export default function Scores({ editable }: { editable: boolean }) {
     toast('Tersimpan')
   }
 
+  const clearRow = async (p: Person) => {
+    if (!confirm(`Kosongkan kelima nilai ${p.name} untuk ${monthLabel(month)}?`)) return
+    const { data, error } = await supabase.from('scores')
+      .upsert({ person_id: p.id, month, p1: null, p2: null, p3: null, p4: null, p5: null }, { onConflict: 'person_id,month' }).select().single()
+    if (error) { toast('Gagal membersihkan: ' + error.message, 'err'); load(); return }
+    setAll((a) => [...a.filter((s) => !(s.person_id === p.id && s.month === month)), data as Score])
+    toast(`Nilai ${p.name} dikosongkan`)
+  }
+  const setMark = async (person_id: number, mark: Mark | null) => {
+    if (mark?.startsWith('juara')) {   // satu juara hanya satu orang per bulan: pemegang lama dilepas dulu
+      const r = await supabase.from('scores').update({ mark: null }).eq('month', month).eq('mark', mark).neq('person_id', person_id)
+      if (r.error) { toast('Gagal menyimpan: ' + r.error.message, 'err'); return }
+    }
+    const { error } = await supabase.from('scores').upsert({ person_id, month, mark }, { onConflict: 'person_id,month' })
+    if (error) { toast('Gagal menyimpan: ' + error.message, 'err'); return }
+    await load(); toast('Tersimpan')
+  }
+
   const items: Item[] = useMemo(() => {
     const filtered = people.filter(inGroup)
     const ranked = [...filtered].sort((a, b) => (total(rows[b.id]) ?? -1) - (total(rows[a.id]) ?? -1))
@@ -77,8 +95,13 @@ export default function Scores({ editable }: { editable: boolean }) {
   }, [people, rows, group, editable])  // eslint-disable-line react-hooks/exhaustive-deps
 
   const scored = items.filter((i) => i.t != null)
-  const podium = editable ? [] : scored.slice(0, 3)
+  const awarded = items.filter((i) => i.s?.mark?.startsWith('juara') && (editable || i.t != null))
+    .sort((a, b) => a.s!.mark!.localeCompare(b.s!.mark!))
+  const podium = editable ? [] : awarded.length ? awarded : scored.slice(0, 3)
   const rest = editable ? items : items.filter((i) => !podium.includes(i))
+  const yellow = settings.flag_yellow_label, red = settings.flag_red_label
+  const flagText = (m?: Mark | null) => (m === 'kuning' ? yellow : m === 'merah' ? red : '')
+  const hasFlag = items.some((i) => i.s?.mark === 'kuning' || i.s?.mark === 'merah')
   const avg = scored.length ? scored.reduce((a, i) => a + i.t!, 0) / scored.length : null
   const best = [...scored].sort((a, b) => b.t! - a.t!)[0]
   const prevKey = [...keys].reverse().find((k) => k < month && avgFor(k) != null)
@@ -122,35 +145,41 @@ export default function Scores({ editable }: { editable: boolean }) {
       </div>
 
       <div className="controls">
-        <MonthRail months={scoreMonths} value={month} onChange={setSel} />
+        <MonthSelect months={scoreMonths} value={month} onChange={setSel} />
         <Segmented label="Filter kelompok" value={group} onChange={setGroup}
           options={[{ value: 'semua', label: 'Semua' }, { value: 'putra', label: 'Putra' }, { value: 'putri', label: 'Putri' }]} />
       </div>
-      {editable && <p className="hint">Ketik nilai 0–100, lalu tekan Enter atau pindah kolom. Setiap perubahan langsung tersimpan.</p>}
+      {editable && <p className="hint">Ketik nilai 0–100, lalu tekan Enter atau pindah kolom. Setiap perubahan langsung tersimpan. Kolom “Tanda” untuk memilih Juara 1–3 atau tanda kuning/merah ({yellow} / {red}). Total baru muncul jika kelima poin sudah terisi.</p>}
 
       {loading ? <Skeleton /> : (!editable && scored.length === 0) ? (
         <Empty title={`Belum ada nilai untuk ${monthLabel(month)}`} hint="Coba pilih bulan lain. Nilai diisi admin setelah penilaian bulanan selesai." />
       ) : (
         <>
           {podium.length > 0 && (
-            <div className="podium">
-              {podium.map((it, i) => (
-                <article key={it.p.id} className={`pod p${i + 1}`}>
-                  <span className="pod-rank" aria-label={`Peringkat ${it.rank}`}>{it.rank}</span>
+            <div className={'podium n' + podium.length}>
+              {podium.map((it, i) => {
+                const n = awarded.length ? Number(it.s!.mark!.slice(5)) : i + 1
+                return (
+                <article key={it.p.id} className={`pod p${n}`}>
+                  <span className="pod-rank" aria-label={`Juara ${n}`}>{n}</span>
                   <div className="pod-main"><h3>{it.p.name}</h3><span className={'dot ' + it.p.gender}>{it.p.gender}</span></div>
                   <div className="pod-total"><b>{show(it.t)}</b><small>nilai akhir</small></div>
                   <div className="pod-mini">
                     {indicators.map((pt, j) => <span key={pt.point} title={`${pt.aspect}: ${it.s?.[POINT_KEYS[j]] ?? '–'}`}>{it.s?.[POINT_KEYS[j]] ?? '–'}</span>)}
                   </div>
                 </article>
-              ))}
+                )
+              })}
             </div>
           )}
           <ul className="rows">
             {rest.map((it) => (
-              <li key={it.p.id} className="srow">
+              <li key={it.p.id} className={'srow' + (it.s?.mark === 'kuning' ? ' f-kuning' : it.s?.mark === 'merah' ? ' f-merah' : '')}>
                 <span className="rk">{it.rank ?? '–'}</span>
-                <div className="who"><b>{it.p.name}</b><span className={'dot ' + it.p.gender}>{it.p.gender}</span></div>
+                <div className="who"><b>{it.p.name}</b>
+                  <span className="wholine"><span className={'dot ' + it.p.gender}>{it.p.gender}</span>
+                    {(it.s?.mark === 'kuning' || it.s?.mark === 'merah') && <span className={'flag ' + it.s.mark}>{flagText(it.s.mark)}</span>}
+                    {!editable && it.s?.mark?.startsWith('juara') && <span className="flag juara">{MARK_LABEL[it.s.mark]}</span>}</span></div>
                 <div className="chips">
                   {indicators.map((pt, j) => {
                     const key = POINT_KEYS[j]
@@ -165,7 +194,14 @@ export default function Scores({ editable }: { editable: boolean }) {
                     )
                   })}
                 </div>
-                <div className="tot"><small>Total</small><b>{show(it.t)}</b></div>
+                <div className="tot"><small>Total</small><b>{show(it.t)}</b>
+                  {editable && it.s && POINT_KEYS.some((k) => it.s![k] != null) && <button className="mini" onClick={() => clearRow(it.p)} title="Kosongkan kelima nilai">Bersihkan</button>}</div>
+                {editable && <label className="markbox">Tanda
+                  <select className="field sm" aria-label={`Tanda ${it.p.name}`} value={it.s?.mark ?? ''} onChange={(e) => setMark(it.p.id, (e.target.value || null) as Mark | null)}>
+                    <option value="">Tidak ada</option>
+                    <option value="juara1">Juara 1</option><option value="juara2">Juara 2</option><option value="juara3">Juara 3</option>
+                    <option value="kuning">Kuning · {yellow}</option><option value="merah">Merah · {red}</option>
+                  </select></label>}
                 {editable && <p className="last">{it.s?.updated_by ? `Terakhir diedit ${it.s.updated_by}, ${ago(it.s.updated_at!)}` : 'Belum pernah diisi'}</p>}
               </li>
             ))}
@@ -179,7 +215,8 @@ export default function Scores({ editable }: { editable: boolean }) {
         <dl>
           {indicators.map((p) => <div key={p.point}><dt>{p.point}. {p.aspect}</dt><dd>{p.description}</dd></div>)}
         </dl>
-        <p className="muted">Nilai akhir adalah rata-rata kelima poin. Warna: teal tua 85 ke atas, teal muda 80–84, kuning di bawah 80.</p>
+        <p className="muted">Nilai akhir adalah rata-rata kelima poin dan baru ditampilkan jika kelimanya sudah dinilai. Warna: teal tua 85 ke atas, teal muda 80–84, kuning di bawah 80.</p>
+        {hasFlag && <p className="muted">Tanda <span className="flag kuning">kuning</span> = {yellow}. Tanda <span className="flag merah">merah</span> = {red}.</p>}
       </details>
     </>
   )

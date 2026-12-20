@@ -5,7 +5,20 @@ import { ago, defaultMonthKey, monthLabel, rupiah } from '@/lib/config'
 import { useMeta } from '@/lib/meta'
 import { toast } from '@/lib/toast'
 import type { Due, Person } from '@/lib/types'
-import { Card, Empty, MonthRail, NumInput, Skeleton } from './Cells'
+import { Card, Empty, MonthSelect, RupiahInput, Skeleton } from './Cells'
+
+type St = 'belum' | 'sebagian' | 'lunas' | 'free' | 'none'
+/** Lunas bila yang dibayar sudah mencapai iuran (mis. Rp75.000). Bayar kurang dari itu = sebagian. */
+function stateOf(d: Due | undefined, def: number): St {
+  if (!d) return 'none'
+  if (d.is_free) return 'free'
+  const due = d.amount ?? def
+  const paid = d.paid_amount ?? 0
+  if (d.amount == null && paid === 0) return 'none'
+  if (paid >= due && paid > 0) return 'lunas'
+  return paid > 0 ? 'sebagian' : 'belum'
+}
+const today = () => new Date().toISOString().slice(0, 10)
 
 export default function Dues({ editable }: { editable: boolean }) {
   const { duesMonths, settings } = useMeta()
@@ -39,7 +52,7 @@ export default function Dues({ editable }: { editable: boolean }) {
   const saldo = live.reduce((a, d) => a + (d.paid_amount ?? 0), 0)
   const thisMonth = live.filter((d) => d.month === month)
   const wajib = thisMonth.filter((d) => d.amount && !d.is_free).length
-  const lunas = thisMonth.filter((d) => d.amount && !d.is_free && d.paid_amount).length
+  const lunas = thisMonth.filter((d) => stateOf(d, defaultAmount) === 'lunas').length
   const maxBar = Math.max(1, ...duesMonths.map((m) => billed(m.key)), ...duesMonths.map((m) => collected(m.key)))
 
   const save = async (person_id: number, patch: Partial<Due>) => {
@@ -59,11 +72,20 @@ export default function Dues({ editable }: { editable: boolean }) {
     toast(`Iuran ${rupiah(defaultAmount)} diisi untuk ${todo.length} orang`)
   }
 
-  const status = (d?: Due) =>
-    d?.is_free ? <span className="pill free">FREE</span>
-    : d?.paid_amount ? <span className="pill ok">Lunas</span>
-    : d?.amount ? <span className="pill no">Belum</span>
-    : <span className="muted">Belum ditagih</span>
+  const status = (d?: Due) => {
+    const st = stateOf(d, defaultAmount)
+    if (st === 'free') return <span className="pill free">FREE</span>
+    if (st === 'lunas') return <span className="pill ok">Lunas</span>
+    if (st === 'sebagian') return <span className="pill part">Kurang {rupiah((d!.amount ?? defaultAmount) - (d!.paid_amount ?? 0))}</span>
+    if (st === 'belum') return <span className="pill no">Belum lunas</span>
+    return <span className="muted">Belum ditagih</span>
+  }
+  const setStatus = (p: Person, d: Due | undefined, v: string) => {
+    const amount = d?.amount ?? defaultAmount
+    if (v === 'lunas') save(p.id, { is_free: false, amount, paid_amount: amount, paid_date: d?.paid_date ?? today() })
+    else if (v === 'free') save(p.id, { is_free: true, paid_amount: null, paid_date: null })
+    else save(p.id, { is_free: false, amount, paid_amount: null, paid_date: null })
+  }
 
   const noData = !loading && thisMonth.length === 0 && !editable
   const purposes = (settings.purposes ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
@@ -100,10 +122,10 @@ export default function Dues({ editable }: { editable: boolean }) {
       </div>
 
       <div className="controls">
-        <MonthRail months={duesMonths} value={month} onChange={setSel} />
+        <MonthSelect months={duesMonths} value={month} onChange={setSel} />
         {editable && <button className="btn" onClick={fillDefault}>Isi iuran standar {rupiah(defaultAmount)}</button>}
       </div>
-      {editable && <p className="hint">Isi jumlah yang dibayar atau klik “Tandai lunas”. Centang FREE bagi yang dibebaskan dari iuran.</p>}
+      {editable && <p className="hint">Pilih status di kolom Status, atau isi jumlah yang dibayar. Otomatis Lunas bila yang dibayar sudah {rupiah(defaultAmount)} (sesuai iuran). Pilih FREE bagi yang dibebaskan.</p>}
 
       {loading ? <Skeleton /> : noData ? (
         <Empty title={`Belum ada data iuran ${monthLabel(month)}`} hint="Iuran bulan ini belum diinput oleh admin." />
@@ -113,7 +135,7 @@ export default function Dues({ editable }: { editable: boolean }) {
             <div className="scroll">
               <table className={'dtable' + (editable ? ' edit' : '')}>
                 <thead>
-                  <tr><th className="left">Nama</th><th>Iuran</th><th>Status</th>{editable ? <><th>Dibayar (Rp)</th><th>Tanggal</th></> : <th>Tgl bayar</th>}</tr>
+                  <tr><th className="left">Nama</th><th>Iuran</th><th>Status</th>{editable ? <><th>Dibayar</th><th>Tanggal</th></> : <th>Tgl bayar</th>}</tr>
                 </thead>
                 <tbody>
                   {people.filter((p) => p.gender === g).map((p) => {
@@ -123,21 +145,21 @@ export default function Dues({ editable }: { editable: boolean }) {
                         <td className="left"><b>{p.name}</b>
                           {editable && <span className="last">{d?.updated_by ? `${d.updated_by}, ${ago(d.updated_at!)}` : ''}</span>}</td>
                         <td>{editable ? (
-                          <span className="iuran">
-                            <NumInput value={d?.amount ?? null} step={1000} label={`Iuran ${p.name}`} onSave={(v) => save(p.id, { amount: v })} />
-                            <label className="chk"><input type="checkbox" checked={d?.is_free ?? false}
-                              onChange={(e) => save(p.id, { is_free: e.target.checked })} /> FREE</label>
-                          </span>
+                          <RupiahInput value={d?.amount ?? null} label={`Iuran ${p.name}`} onSave={(v) => save(p.id, { amount: v })} />
                         ) : d?.is_free ? 'FREE' : d?.amount ? rupiah(d.amount) : '–'}</td>
-                        <td>{status(d)}</td>
+                        <td>{editable ? (
+                          <select className={'field sm st st-' + stateOf(d, defaultAmount)} aria-label={`Status ${p.name}`}
+                            value={d?.is_free ? 'free' : stateOf(d, defaultAmount) === 'lunas' ? 'lunas' : 'belum'}
+                            onChange={(e) => setStatus(p, d, e.target.value)}>
+                            <option value="belum">{stateOf(d, defaultAmount) === 'sebagian' ? 'Belum lunas (kurang)' : 'Belum lunas'}</option>
+                            <option value="lunas">Lunas</option>
+                            <option value="free">FREE</option>
+                          </select>
+                        ) : status(d)}</td>
                         {editable ? (
                           <>
-                            <td><span className="iuran">
-                              <NumInput value={d?.paid_amount ?? null} step={1000} label={`Dibayar ${p.name}`} onSave={(v) => save(p.id, { paid_amount: v })} />
-                              {d?.amount && !d.is_free && !d.paid_amount && (
-                                <button className="mini pri" onClick={() => save(p.id, { paid_amount: d.amount, paid_date: new Date().toISOString().slice(0, 10) })}>Tandai lunas</button>
-                              )}
-                            </span></td>
+                            <td><RupiahInput value={d?.paid_amount ?? null} label={`Dibayar ${p.name}`}
+                              onSave={(v) => save(p.id, { paid_amount: v, ...(v && !d?.paid_date ? { paid_date: today() } : {}), ...(v == null ? { paid_date: null } : {}) })} /></td>
                             <td><input className="cell date" type="date" aria-label={`Tanggal bayar ${p.name}`} value={d?.paid_date ?? ''}
                               onChange={(e) => save(p.id, { paid_date: e.target.value || null })} /></td>
                           </>

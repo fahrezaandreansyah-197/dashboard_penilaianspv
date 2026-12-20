@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { BOOL_FIELDS, FIELD_LABEL, SETTING_LABEL, TABLE_LABEL, ago, fmtTime, monthLabel } from '@/lib/config'
+import { BOOL_FIELDS, FIELD_LABEL, MARK_LABEL, SETTING_LABEL, TABLE_LABEL, ago, fmtTime, monthLabel } from '@/lib/config'
 import type { LogRow } from '@/lib/types'
 import { Card, Empty, Skeleton } from './Cells'
 
 const val = (field: string, v: string | null) => {
   if (v == null || v === '') return 'kosong'
+  if (field === 'mark') return MARK_LABEL[v] ?? v
   if (BOOL_FIELDS.has(field)) return v === 'true' ? 'Ya' : 'Tidak'
   if (field === 'paid_amount' || field === 'amount') return 'Rp ' + Number(v).toLocaleString('id-ID')
   if (/^-?\d+(\.\d+)?$/.test(v)) return String(Number(v))

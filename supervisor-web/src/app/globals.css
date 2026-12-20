@@ -225,3 +225,27 @@ textarea.field{resize:vertical;line-height:1.45}
   padding:10px 20px;border-radius:99px;font-weight:600;font-size:14px;transition:opacity .18s,transform .18s;z-index:50;max-width:90vw}
 .toast.err{background:var(--coral)}.toast.show{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){.skel span{animation:none}.toast{transition:none}}
+
+/* v4 */
+.monthsel{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:14px;color:var(--mut)}
+.monthsel .field{width:auto;min-width:190px;font-weight:700;color:var(--brand-deep);padding:9px 14px}
+select.field{appearance:auto;cursor:pointer}
+.cell.money{width:112px;border-color:var(--line)}
+.pill.part{background:#fff1d6;color:#8a5a00}
+select.st-lunas{background:var(--t100);color:#06424d;font-weight:700}
+select.st-sebagian{background:#fff1d6;color:#8a5a00;font-weight:700}
+select.st-free{background:#e1edfb;color:#1f4a8e;font-weight:700}
+.wholine{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.flag{display:inline-block;padding:1px 9px;border-radius:99px;font-size:11px;font-weight:700}
+.flag.kuning{background:#ffe566;color:#5c4700}.flag.merah{background:#e5484d;color:#fff}.flag.juara{background:var(--t100);color:#06424d}
+.srow.f-kuning{box-shadow:var(--shadow),inset 4px 0 0 #f5c400}
+.srow.f-merah{box-shadow:var(--shadow),inset 4px 0 0 #e5484d}
+.tot .mini{display:block;margin:4px 0 0 auto}
+.mini{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:3px 10px;font-size:12px;font-weight:600;color:var(--brand-strong)}
+.mini.danger{color:#b42318;border-color:#f3c7c2}
+.markbox{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--mut);grid-column:2 / -1}
+.markbox .field{width:auto;min-width:200px}
+.card-act{display:flex;justify-content:space-between;align-items:center;padding:0 16px 10px}
+.podium.n1{grid-template-columns:minmax(0,1fr)}.podium.n2{grid-template-columns:repeat(2,1fr)}
+.podium.n2 .pod.p1,.podium.n1 .pod.p1{order:1}.podium.n2 .pod.p2{order:2}
+@media(max-width:640px){.markbox{grid-column:1 / -1;grid-area:auto}.monthsel{width:100%}.monthsel .field{flex:1}}

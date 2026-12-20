@@ -36,6 +36,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   period_label: '2026-2027',
   default_amount: '75000',
   purposes: 'Listrik SPV\nAgenda Utama SPV',
+  flag_yellow_label: 'Perlu perhatian',
+  flag_red_label: 'Kurang aktif',
 }
 
 export const TABLE_LABEL: Record<string, string> = {
@@ -46,13 +48,19 @@ export const FIELD_LABEL: Record<string, string> = {
   amount: 'iuran', is_free: 'status FREE', paid_amount: 'jumlah dibayar', paid_date: 'tanggal bayar',
   name: 'nama', gender: 'kelompok', is_scored: 'status dinilai', is_active: 'status aktif', sort_no: 'urutan',
   aspect: 'aspek', short: 'singkatan', description: 'indikator',
-  has_scores: 'pemakaian untuk penilaian', has_dues: 'pemakaian untuk iuran', value: 'nilai',
+  mark: 'tanda', has_scores: 'pemakaian untuk penilaian', has_dues: 'pemakaian untuk iuran', value: 'nilai',
 }
 export const SETTING_LABEL: Record<string, string> = {
   period_label: 'periode', default_amount: 'iuran standar', purposes: 'keperluan dana',
+  flag_yellow_label: 'arti tanda kuning', flag_red_label: 'arti tanda merah',
 }
 export const BOOL_FIELDS = new Set(['is_free', 'is_scored', 'is_active', 'has_scores', 'has_dues'])
 
+export const MARK_LABEL: Record<string, string> = {
+  juara1: 'Juara 1', juara2: 'Juara 2', juara3: 'Juara 3', kuning: 'Kuning', merah: 'Merah',
+}
+/** tahun ajaran dimulai Agustus: kunci '2026-08' sampai '2027-07' => 2026 */
+export const periodStart = (key: string) => { const [y, m] = key.split('-').map(Number); return m >= 8 ? y : y - 1 }
 export const rupiah = (n: number) => 'Rp ' + n.toLocaleString('id-ID')
 export const fmtTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : ''
